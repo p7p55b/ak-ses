@@ -462,6 +462,11 @@
                     <button id="btn-dl-agent" class="bld-btn-dl" onclick="download_agent()">[ DL EXE ]</button>
                 </div>
 
+                <div class="bld-actions">
+                    <button id="btn-compile-clean" class="bld-btn-main" onclick="start_compile_clean()" title="Version propre: per-user, System Tray, registre natif, sans admin">[ COMPILER CLEAN ]</button>
+                    <button id="btn-dl-clean" class="bld-btn-dl" onclick="download_clean_agent()" title="Telecharger ak-ses-agent.exe">[ DL CLEAN ]</button>
+                </div>
+
                 <div id="bld-status" class="bld-st-box">IDLE_READY</div>
             </div>
         </div>
@@ -476,7 +481,7 @@
             <div id="upd-body">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; margin-bottom:6px;">
                     <div style="font-size:10px; font-family:ui-monospace, monospace; color:var(--lnclr);">
-                        LOCAL: <span id="lbl-srv-ver" style="color:var(--fg); font-weight:700;">v1.1.1</span> // GIT: <span id="lbl-git-ver" style="color:var(--acc);">--</span>
+                        LOCAL: <span id="lbl-srv-ver" style="color:var(--fg); font-weight:700;">v1.2.0</span> // GIT: <span id="lbl-git-ver" style="color:var(--acc);">--</span>
                     </div>
                     <button class="tb-btn" onclick="check_updates(true)" style="padding:2px 6px; font-size:9px;" title="Interroger GitHub Releases">[ CHECK MAJ ]</button>
                 </div>
@@ -494,7 +499,9 @@
         <div class="dply-box">
             <div class="sctn-lbl">DPLY_TGT</div>
             <div class="tb-nav">
-                <button class="tb-btn active" id="btn-tb-cmd" onclick="swtch_tb('cmd')">CMD</button>
+                <button class="tb-btn active" id="btn-tb-clean-cmd" onclick="swtch_tb('clean-cmd')" title="Installation propre via curl.exe + CMD (sans admin, sans iex, sans %TEMP%)">CLEAN CMD</button>
+                <button class="tb-btn" id="btn-tb-clean-ps" onclick="swtch_tb('clean-ps')" title="Script PowerShell telecharge sur disque avec verification SHA-256 (sans iex)">CLEAN PS1</button>
+                <button class="tb-btn" id="btn-tb-cmd" onclick="swtch_tb('cmd')">CMD</button>
                 <button class="tb-btn" id="btn-tb-ps" onclick="swtch_tb('ps')">PS1</button>
             </div>
             <div id="cde-bx" class="cde-box" onclick="cp_cde()" title="CLICK_TO_CP">...</div>
@@ -528,7 +535,7 @@
 
     <script>
         const hst = window.location.host;
-        let cur_tb = 'cmd';
+        let cur_tb = 'clean-cmd';
         let cur_tgt_id = null;
         let ws_adm = null;
         let ctrl_on = false;
@@ -547,6 +554,8 @@
         const bld_cmp_tag = document.getElementById('bld-cmp-tag');
         const btn_compile = document.getElementById('btn-compile');
         const btn_dl_agent = document.getElementById('btn-dl-agent');
+        const btn_compile_clean = document.getElementById('btn-compile-clean');
+        const btn_dl_clean = document.getElementById('btn-dl-clean');
         const bld_opt_gui = document.getElementById('bld-opt-gui');
 
         function get_active_srv() {
@@ -560,7 +569,11 @@
             const pr = window.location.protocol;
             const targetSrv = get_active_srv();
             const now = Date.now();
-            if (cur_tb === 'cmd') {
+            if (cur_tb === 'clean-cmd') {
+                cde_bx.innerText = `mkdir "%LOCALAPPDATA%\\Programs\\ak-ses" 2>nul & (if exist "%LOCALAPPDATA%\\Programs\\ak-ses\\ak-ses-agent.exe" "%LOCALAPPDATA%\\Programs\\ak-ses\\ak-ses-agent.exe" -stop >nul 2>&1) & curl.exe -fSL "${pr}//${hst}/dl/ak-ses-agent.exe" -o "%LOCALAPPDATA%\\Programs\\ak-ses\\ak-ses-agent.exe" && "%LOCALAPPDATA%\\Programs\\ak-ses\\ak-ses-agent.exe" -install -server ${targetSrv} && start "" "%LOCALAPPDATA%\\Programs\\ak-ses\\ak-ses-agent.exe" -server ${targetSrv}`;
+            } else if (cur_tb === 'clean-ps') {
+                cde_bx.innerText = `mkdir "$env:LOCALAPPDATA\\Programs\\ak-ses" -Force | Out-Null; curl.exe -fSL "${pr}//${hst}/dl/install.ps1?server=${encodeURIComponent(targetSrv)}" -o "$env:LOCALAPPDATA\\Programs\\ak-ses\\install.ps1"; & "$env:LOCALAPPDATA\\Programs\\ak-ses\\install.ps1"`;
+            } else if (cur_tb === 'cmd') {
                 cde_bx.innerText = `taskkill /f /im agent.exe >nul 2>&1 & curl -s -o "%TEMP%\\agent.exe" "${pr}//${hst}/dl/agent.exe?t=${now}" && start "" "%TEMP%\\agent.exe" -server ${targetSrv}`;
             } else {
                 cde_bx.innerText = `irm "${pr}//${hst}/dl/run.ps1?server=${encodeURIComponent(targetSrv)}&t=${now}" | iex`;
@@ -616,6 +629,9 @@
                         btn_dl_agent.classList.add('ready');
                     } else {
                         bld_status.innerText = 'NON COMPILÉ';
+                    }
+                    if (info.clean_agent_exists && btn_dl_clean) {
+                        btn_dl_clean.classList.add('ready');
                     }
                 }
             } catch (e) {
@@ -819,12 +835,57 @@
             window.location.href = `/dl/agent.exe?t=${Date.now()}`;
         }
 
+        async function start_compile_clean() {
+            const targetSrv = get_active_srv();
+
+            btn_compile_clean.disabled = true;
+            btn_compile_clean.innerText = '[ COMPILATION CLEAN... ]';
+            bld_status.className = 'bld-st-box';
+            bld_status.innerText = `COMPILATION CLEAN POUR ${targetSrv}...`;
+
+            try {
+                const res = await fetch('/api/compile-clean', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        server: targetSrv,
+                        arch: 'amd64'
+                    })
+                });
+
+                const data = await res.json();
+                if (data.success) {
+                    const mb = (data.size / (1024 * 1024)).toFixed(2);
+                    bld_status.className = 'bld-st-box ok';
+                    bld_status.innerText = `[ OK ] CLEAN COMPILE (${mb} MB, ${data.duration_ms}ms)`;
+                    btn_dl_clean.classList.add('ready');
+                    upd_cde();
+                } else {
+                    bld_status.className = 'bld-st-box err';
+                    bld_status.innerText = `! ${data.error || 'Erreur inconnue'}`;
+                    if (data.output) console.error("Clean compiler output:", data.output);
+                }
+            } catch (err) {
+                bld_status.className = 'bld-st-box err';
+                bld_status.innerText = `! Erreur réseau: ${err.message}`;
+            } finally {
+                btn_compile_clean.disabled = false;
+                btn_compile_clean.innerText = '[ COMPILER CLEAN ]';
+            }
+        }
+
+        function download_clean_agent() {
+            window.location.href = `/dl/ak-ses-agent.exe?t=${Date.now()}`;
+        }
+
         init_builder();
         check_updates(false);
         setInterval(() => check_updates(false), 120000);
 
         function swtch_tb(tb) {
             cur_tb = tb;
+            document.getElementById('btn-tb-clean-cmd').classList.toggle('active', tb === 'clean-cmd');
+            document.getElementById('btn-tb-clean-ps').classList.toggle('active', tb === 'clean-ps');
             document.getElementById('btn-tb-cmd').classList.toggle('active', tb === 'cmd');
             document.getElementById('btn-tb-ps').classList.toggle('active', tb === 'ps');
             upd_cde();
@@ -876,10 +937,11 @@
                     const updBtnHtml = isOutdated ? `<button class="tb-btn" style="padding:1px 5px; font-size:9px; margin-right:4px;" onclick="event.stopPropagation(); update_single_agent('${a.id}')" title="Mettre a jour vers ${latest_git_ver}">[ UPD ]</button>` : '';
                     const li = document.createElement('li');
                     li.className = 'tgt-itm' + (a.id === cur_tgt_id ? ' active' : '');
+                    const variantTag = a.variant === 'clean' ? ' // CLEAN' : '';
                     li.innerHTML = `
                         <div>
                             <div class="tgt-nm">${a.hostname || a.id}</div>
-                            <div class="tgt-dtls">id:${a.id} // ${a.os} // v:${a.version || 'v1.0.0'}</div>
+                            <div class="tgt-dtls">id:${a.id} // ${a.os} // v:${a.version || 'v1.0.0'}${variantTag}</div>
                         </div>
                         <div style="display:flex; align-items:center;">
                             ${updBtnHtml}
